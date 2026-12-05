@@ -33,7 +33,56 @@ const FIREFOX_ADDON_URL: &str =
 const LATEST_RELEASE_API: &str = "https://api.github.com/repos/amirpiri/irani_idm/releases/latest";
 
 #[derive(Clone)]
-struct CompletionActionState(Arc<Mutex<String>>);
+struct CompletionActionState {
+    value: Arc<Mutex<String>>,
+    configured: Arc<AtomicBool>,
+    store: PathBuf,
+}
+
+impl CompletionActionState {
+    fn load(data_dir: &Path) -> Self {
+        let store = data_dir.join("completion-action.txt");
+        let configured_action = std::fs::read_to_string(&store)
+            .ok()
+            .map(|value| value.trim().to_string())
+            .filter(|value| ["none", "shutdown", "sleep"].contains(&value.as_str()));
+        Self {
+            value: Arc::new(Mutex::new(
+                configured_action.clone().unwrap_or_else(|| "none".into()),
+            )),
+            configured: Arc::new(AtomicBool::new(configured_action.is_some())),
+            store,
+        }
+    }
+
+    fn get(&self) -> Result<String, String> {
+        self.value
+            .lock()
+            .map(|value| value.clone())
+            .map_err(|_| "Completion action settings are unavailable".into())
+    }
+
+    fn get_saved(&self) -> Result<Option<String>, String> {
+        if self.configured.load(Ordering::Relaxed) {
+            self.get().map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn set(&self, action: String) -> Result<(), String> {
+        if !["none", "shutdown", "sleep"].contains(&action.as_str()) {
+            return Err("Unsupported download completion action".into());
+        }
+        std::fs::write(&self.store, action.as_bytes()).map_err(|error| error.to_string())?;
+        *self
+            .value
+            .lock()
+            .map_err(|_| "Completion action settings are unavailable")? = action;
+        self.configured.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -357,14 +406,12 @@ fn set_completion_action(
     state: State<CompletionActionState>,
     action: String,
 ) -> Result<(), String> {
-    if !["none", "shutdown", "sleep"].contains(&action.as_str()) {
-        return Err("Unsupported download completion action".into());
-    }
-    *state
-        .0
-        .lock()
-        .map_err(|_| "Completion action settings are unavailable")? = action;
-    Ok(())
+    state.set(action)
+}
+
+#[tauri::command]
+fn get_completion_action(state: State<CompletionActionState>) -> Result<Option<String>, String> {
+    state.get_saved()
 }
 
 #[tauri::command]
@@ -1106,7 +1153,7 @@ pub fn run() {
                 download_dir,
                 connection_settings,
             );
-            let completion_action = CompletionActionState(Arc::new(Mutex::new("none".into())));
+            let completion_action = CompletionActionState::load(&dir);
             app.manage(completion_action.clone());
 
             let show = MenuItem::with_id(app, "show", "Open Irani IDM", true, None::<&str>)?;
@@ -1280,11 +1327,7 @@ pub fn run() {
                             .map(|download| (download.id, download.status)),
                     );
                     if should_run_action {
-                        let action = completion_action
-                            .0
-                            .lock()
-                            .map(|value| value.clone())
-                            .unwrap_or_else(|_| "none".into());
+                        let action = completion_action.get().unwrap_or_else(|_| "none".into());
                         if action != "none" {
                             if let Err(error) = run_completion_action(action) {
                                 eprintln!("Download completion action failed: {error}");
@@ -1308,6 +1351,7 @@ pub fn run() {
             open_release_page,
             app_version,
             run_completion_action,
+            get_completion_action,
             set_completion_action,
             get_scheduler_settings,
             set_scheduler_settings,
@@ -1335,6 +1379,9 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building app")
         .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                app.state::<Manager>().save();
+            }
             if let tauri::RunEvent::WindowEvent {
                 label,
                 event: tauri::WindowEvent::CloseRequested { api, .. },
@@ -1353,10 +1400,36 @@ pub fn run() {
 mod tests {
     use super::{
         browser_install_guide_url, release_version, schedule_ended, schedule_is_active,
-        scheduler_end_action, validate_scheduler_settings, CompletionTracker, ConnectionSettings,
-        SchedulerSettings, SchedulerState, FIREFOX_ADDON_URL,
+        scheduler_end_action, validate_scheduler_settings, CompletionActionState,
+        CompletionTracker, ConnectionSettings, SchedulerSettings, SchedulerState,
+        FIREFOX_ADDON_URL,
     };
     use chrono::NaiveTime;
+
+    #[test]
+    fn completion_action_persists_and_rejects_invalid_values() {
+        let data_dir = std::env::temp_dir().join(format!(
+            "irani-idm-completion-settings-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&data_dir).unwrap();
+
+        let state = CompletionActionState::load(&data_dir);
+        assert_eq!(state.get_saved().unwrap(), None);
+        state.set("sleep".into()).unwrap();
+        assert_eq!(
+            CompletionActionState::load(&data_dir).get_saved().unwrap(),
+            Some("sleep".into())
+        );
+        assert!(state.set("invalid".into()).is_err());
+        assert_eq!(state.get().unwrap(), "sleep");
+
+        std::fs::remove_dir_all(data_dir).unwrap();
+    }
 
     #[test]
     fn connection_setting_persists_and_is_clamped_to_supported_range() {

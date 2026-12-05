@@ -371,6 +371,9 @@ const detectedLanguage=supportedLanguages.find(code=>navigatorLanguage.startsWit
 let lang=supportedLanguages.includes(localStorage.lang)?localStorage.lang:detectedLanguage, completionAction=["none","shutdown","sleep"].includes(localStorage.completionAction)?localStorage.completionAction:"none";
 const SORT_KEYS=["name","addedAt","size","connections","status","timeLeft","speed"];
 let conns=+localStorage.conns||8, parallelDownloads=3, schedulerSettings={enabled:false,start_time:"02:00",end_time:"08:00",end_action:"none"}, dir=localStorage.dir||"", data=[], sel=null, selectedIds=new Set(), cat="all", q="", appVersion=null;
+const completionActionReady=invoke("get_completion_action").then(action=>{
+ if(["none","shutdown","sleep"].includes(action)){completionAction=action;localStorage.completionAction=action}
+}).catch(error=>console.warn("Could not load the download completion action:",error));
 const connectionSettingsReady=invoke("get_download_connections").then(async saved=>{
  if(saved===null){await invoke("set_download_connections",{connections:conns})}
  else{conns=Math.min(32,Math.max(1,Number(saved)||8));localStorage.conns=conns}
@@ -557,6 +560,7 @@ async function doAdd(){
  }
 }
 async function openSet(){
+ await completionActionReady;
  $("sLang").value=lang;$("sTheme").value=themeMode;$("sConn").value=conns;$("sParallel").value=parallelDownloads;$("sDir").value=dir;$("sCompletionAction").value=completionAction;
  $("proxyError").textContent="";
  try{
@@ -615,6 +619,7 @@ async function applyProxySettings(){
  }
 }
 async function saveSet(){
+ await completionActionReady;
  await connectionSettingsReady;
  $("proxyError").textContent="";
  $("proxyError").style.color="var(--er)";
@@ -713,7 +718,7 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")hideRowMenu()});
 window.addEventListener("blur",hideRowMenu);
 $("cats").addEventListener("click",e=>{const c=e.target.closest(".cat");if(c){cat=c.dataset.c;render()}});
 const activeDownloadWindows=new Set();
-invoke("set_completion_action",{action:completionAction}).catch(error=>console.error("Could not restore download completion action:",error));
+completionActionReady.then(()=>invoke("set_completion_action",{action:completionAction})).catch(error=>console.error("Could not restore download completion action:",error));
 listen("completion-action-error",event=>alert("Could not run the download completion action: "+event.payload));
 listen("downloads",e=>{
  data=e.payload;render();

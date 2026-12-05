@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.3]
+
+### Fixed
+- Persist the download completion action across restarts and flush download history when exiting from the tray.
+
 ## [2.0.2]
 
 ### Changed
