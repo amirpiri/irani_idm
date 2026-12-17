@@ -370,10 +370,16 @@ const navigatorLanguage=navigator.language.toLowerCase();
 const detectedLanguage=supportedLanguages.find(code=>navigatorLanguage.startsWith(code))||"en";
 let lang=supportedLanguages.includes(localStorage.lang)?localStorage.lang:detectedLanguage, completionAction=["none","shutdown","sleep"].includes(localStorage.completionAction)?localStorage.completionAction:"none";
 const SORT_KEYS=["name","addedAt","size","connections","status","timeLeft","speed"];
-let conns=+localStorage.conns||8, parallelDownloads=3, schedulerSettings={enabled:false,start_time:"02:00",end_time:"08:00",end_action:"none"}, dir=localStorage.dir||"", data=[], sel=null, selectedIds=new Set(), cat="all", q="", appVersion=null;
+let conns=+localStorage.conns||8, parallelDownloads=3, schedulerSettings={enabled:false,start_time:"02:00",end_time:"08:00",end_action:"none"}, dir="", data=[], sel=null, selectedIds=new Set(), cat="all", q="", appVersion=null;
 const completionActionReady=invoke("get_completion_action").then(action=>{
  if(["none","shutdown","sleep"].includes(action)){completionAction=action;localStorage.completionAction=action}
 }).catch(error=>console.warn("Could not load the download completion action:",error));
+const downloadDirectoryReady=invoke("default_dir").then(configuredDir=>{
+ dir=configuredDir;localStorage.dir=dir;
+}).catch(error=>{
+ console.error("Could not load the download folder:",error);
+ dir="";localStorage.removeItem("dir");
+});
 const connectionSettingsReady=invoke("get_download_connections").then(async saved=>{
  if(saved===null){await invoke("set_download_connections",{connections:conns})}
  else{conns=Math.min(32,Math.max(1,Number(saved)||8));localStorage.conns=conns}
@@ -391,6 +397,38 @@ let themeMode=["system","light","dark"].includes(localStorage.theme)?localStorag
 const PALETTES=[{id:"ocean",swatch:"linear-gradient(135deg,#2b7de9 0 50%,#55c6e8 50%)"},{id:"violet",swatch:"linear-gradient(135deg,#8254d7 0 50%,#c4a5ff 50%)"},{id:"emerald",swatch:"linear-gradient(135deg,#16865b 0 50%,#72d5a4 50%)"},{id:"sunset",swatch:"linear-gradient(135deg,#e66b3d 0 50%,#ffc078 50%)"},{id:"rose",swatch:"linear-gradient(135deg,#d94e83 0 50%,#ffa9c7 50%)"},{id:"cyan",swatch:"linear-gradient(135deg,#078ba8 0 50%,#72dce9 50%)"},{id:"amber",swatch:"linear-gradient(135deg,#bd821b 0 50%,#f2d17b 50%)"},{id:"indigo",swatch:"linear-gradient(135deg,#5865d9 0 50%,#a5adff 50%)"},{id:"mint",swatch:"linear-gradient(135deg,#159b83 0 50%,#8be0c8 50%)"},{id:"coral",swatch:"linear-gradient(135deg,#ed6658 0 50%,#ffb2a4 50%)"},{id:"graphite",swatch:"linear-gradient(135deg,#566474 0 50%,#b5c0cc 50%)"},{id:"pastel",swatch:"linear-gradient(135deg,#d9c8ff 0 34%,#ffd1e1 34% 67%,#c9efdf 67%)"}];
 let colorTheme=PALETTES.some(p=>p.id===localStorage.colorTheme)?localStorage.colorTheme:"ocean";
 const $=id=>document.getElementById(id), t=k=>T[lang][k]||T.en[k]||k;
+const uiPreferenceKeys=["lang","theme","colorTheme","appScale","appFontSize","windowOpacity","sortKey","sortDirection"];
+const touchedUiPreferences=new Set();
+const uiPreferencesReady=invoke("get_ui_preferences").then(async saved=>{
+ const legacy={
+  lang,theme:themeMode,colorTheme,appScale:String(appScale),appFontSize:String(appFontSize),
+  windowOpacity:String(windowOpacity),sortKey:sortKey||"",sortDirection
+ };
+ const migration={};
+ for(const key of uiPreferenceKeys){
+  if(touchedUiPreferences.has(key))continue;
+  if(Object.prototype.hasOwnProperty.call(saved,key))legacy[key]=saved[key];
+  else migration[key]=legacy[key];
+ }
+ if(Object.keys(migration).length)await invoke("set_ui_preferences",{preferences:migration});
+ if(!touchedUiPreferences.has("lang"))lang=legacy.lang;
+ if(!touchedUiPreferences.has("theme"))themeMode=legacy.theme;
+ if(!touchedUiPreferences.has("colorTheme"))colorTheme=legacy.colorTheme;
+ if(!touchedUiPreferences.has("appScale"))appScale=Number(legacy.appScale);
+ if(!touchedUiPreferences.has("appFontSize"))appFontSize=Number(legacy.appFontSize);
+ if(!touchedUiPreferences.has("windowOpacity"))windowOpacity=Number(legacy.windowOpacity);
+ if(!touchedUiPreferences.has("sortKey"))sortKey=legacy.sortKey||null;
+ if(!touchedUiPreferences.has("sortDirection"))sortDirection=legacy.sortDirection;
+ for(const key of uiPreferenceKeys)if(!touchedUiPreferences.has(key))localStorage.setItem(key,legacy[key]);
+ applyTheme();applyLang();applyDisplaySettings();
+}).catch(error=>console.warn("Could not load saved UI preferences:",error));
+async function persistUiPreferences(preferences){
+ for(const key of Object.keys(preferences))touchedUiPreferences.add(key);
+ await uiPreferencesReady;
+ await invoke("set_ui_preferences",{preferences});
+ for(const [key,value] of Object.entries(preferences))localStorage.setItem(key,String(value));
+ emit("ui-preferences-changed",preferences).catch(error=>console.error("Could not sync UI preferences:",error));
+}
 function applyDisplaySettings(){
  document.documentElement.style.setProperty("--app-scale",String(appScale/100));
  document.documentElement.style.setProperty("--app-font-size",appFontSize+"px");
@@ -406,7 +444,8 @@ function renderPalettes(){
 }
 function choosePalette(id){
  if(!PALETTES.some(p=>p.id===id))return;
- colorTheme=id;localStorage.colorTheme=id;applyTheme();renderPalettes();
+ colorTheme=id;applyTheme();renderPalettes();
+ persistUiPreferences({colorTheme:id}).catch(error=>console.error("Could not save the color theme:",error));
 }
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>{if(themeMode==="system")applyTheme()});
 window.addEventListener("storage",event=>{
@@ -549,6 +588,7 @@ async function runRowAction(action,id){
 }
 async function openAdd(){$("urls").value="";try{const c=(await navigator.clipboard.readText()).trim();if(/^https?:\/\//i.test(c))$("urls").value=c}catch{}$("dAdd").showModal()}
 async function doAdd(){
+ await downloadDirectoryReady;
  await connectionSettingsReady;
  const list=$("urls").value.split(/\s+/).filter(Boolean);$("dAdd").close();
  for(const url of list){
@@ -560,6 +600,8 @@ async function doAdd(){
  }
 }
 async function openSet(){
+ await downloadDirectoryReady;
+ await uiPreferencesReady;
  await completionActionReady;
  $("sLang").value=lang;$("sTheme").value=themeMode;$("sConn").value=conns;$("sParallel").value=parallelDownloads;$("sDir").value=dir;$("sCompletionAction").value=completionAction;
  $("proxyError").textContent="";
@@ -619,10 +661,25 @@ async function applyProxySettings(){
  }
 }
 async function saveSet(){
+ await uiPreferencesReady;
  await completionActionReady;
  await connectionSettingsReady;
  $("proxyError").textContent="";
  $("proxyError").style.color="var(--er)";
+ const nextLang=$("sLang").value;
+ const nextTheme=$("sTheme").value;
+ const nextAppScale=Math.min(120,Math.max(80,Number($("sScale").value)||100));
+ const nextAppFontSize=Math.min(18,Math.max(12,Number($("sFontSize").value)||14));
+ const nextWindowOpacity=Math.min(100,Math.max(30,Number($("sTransparency").value)||100));
+ try{
+  await persistUiPreferences({
+   lang:nextLang,theme:nextTheme,colorTheme,
+   appScale:String(nextAppScale),appFontSize:String(nextAppFontSize),
+   windowOpacity:String(nextWindowOpacity),sortKey:sortKey||"",sortDirection
+  });
+ }catch(error){$("proxyError").textContent=String(error);return}
+ lang=nextLang;themeMode=nextTheme;appScale=nextAppScale;appFontSize=nextAppFontSize;windowOpacity=nextWindowOpacity;
+ applyTheme();applyLang();applyDisplaySettings();
  const proxy={enabled:$("sProxyEnabled").checked,protocol:$("sProxyType").value,host:$("sProxyHost").value.trim(),port:Math.min(65535,Math.max(1,Number($("sProxyPort").value)||0)),username:$("sProxyUsername").value,password:$("sProxyPassword").value};
  try{await invoke("set_proxy_settings",{settings:proxy})}
  catch(error){$("proxyError").textContent=String(error);return}
@@ -641,12 +698,12 @@ async function saveSet(){
  try{await invoke("set_scheduler_settings",{settings:nextSchedulerSettings})}
  catch(error){$("proxyError").textContent=String(error);return}
  const nextDir=$("sDir").value.trim();
- try{await invoke("set_download_dir",{path:nextDir})}
+ try{dir=await invoke("set_download_dir",{path:nextDir});localStorage.dir=dir}
  catch(error){$("proxyError").textContent=String(error);return}
  const nextConnections=Math.min(32,Math.max(1,+$("sConn").value||8));
  try{await invoke("set_download_connections",{connections:nextConnections})}
  catch(error){$("proxyError").textContent=String(error);return}
- lang=$("sLang").value;themeMode=$("sTheme").value;conns=nextConnections;parallelDownloads=nextParallel;schedulerSettings=nextSchedulerSettings;dir=nextDir;completionAction=nextCompletionAction;
+ lang=$("sLang").value;themeMode=$("sTheme").value;conns=nextConnections;parallelDownloads=nextParallel;schedulerSettings=nextSchedulerSettings;completionAction=nextCompletionAction;
  appScale=Math.min(120,Math.max(80,Number($("sScale").value)||100));
  appFontSize=Math.min(18,Math.max(12,Number($("sFontSize").value)||14));
  windowOpacity=Math.min(100,Math.max(30,Number($("sTransparency").value)||100));
@@ -690,9 +747,9 @@ async function openUpdatePage(){
 $("sScale").addEventListener("input",event=>{$("sScaleValue").textContent=event.target.value+"%"});
 $("paletteGrid").addEventListener("click",event=>{const option=event.target.closest("[data-palette]");if(option)choosePalette(option.dataset.palette)});
 $("sFontSize").addEventListener("input",event=>{$("sFontSizeValue").textContent=event.target.value+" px"});
-$("sTransparency").addEventListener("input",event=>{windowOpacity=Number(event.target.value);$("sTransparencyValue").textContent=(100-windowOpacity)+"%";applyDisplaySettings();localStorage.windowOpacity=windowOpacity});
+$("sTransparency").addEventListener("input",event=>{windowOpacity=Number(event.target.value);$("sTransparencyValue").textContent=(100-windowOpacity)+"%";applyDisplaySettings();persistUiPreferences({windowOpacity:String(windowOpacity)}).catch(error=>console.error("Could not save window opacity:",error))});
 $("tb").addEventListener("change",e=>{const checkbox=e.target.closest("input[data-select-id]");if(!checkbox)return;const id=+checkbox.dataset.selectId;if(checkbox.checked)selectedIds.add(id);else selectedIds.delete(id);sel=id;render()});
-function sortBy(key){if(!SORT_KEYS.includes(key))return;if(sortKey===key)sortDirection=sortDirection==="ascending"?"descending":"ascending";else{sortKey=key;sortDirection="ascending"}localStorage.sortKey=sortKey;localStorage.sortDirection=sortDirection;render()}
+function sortBy(key){if(!SORT_KEYS.includes(key))return;if(sortKey===key)sortDirection=sortDirection==="ascending"?"descending":"ascending";else{sortKey=key;sortDirection="ascending"}persistUiPreferences({sortKey:sortKey||"",sortDirection}).catch(error=>console.error("Could not save download sorting:",error));render()}
 document.querySelector("thead").addEventListener("click",e=>{const header=e.target.closest("th[data-sort]");if(header)sortBy(header.dataset.sort)});
 document.querySelector("thead").addEventListener("keydown",e=>{const header=e.target.closest("th[data-sort]");if(header&&(e.key==="Enter"||e.key===" ")){e.preventDefault();sortBy(header.dataset.sort)}});
 $("selectVisible").addEventListener("change",e=>{const visible=data.filter(d=>(!q||d.name.toLowerCase().includes(q))&&(cat==="all"||(cat==="unfinished"?d.status!=="completed":cat==="completed"?d.status==="completed":catOf(d)===cat)));for(const d of visible){if(e.target.checked)selectedIds.add(d.id);else selectedIds.delete(d.id)}sel=null;render()});
@@ -747,12 +804,6 @@ applyTheme();
 applyLang();
 applyDisplaySettings();
 showAppVersion();
-invoke("default_dir").then(async configuredDir=>{
- if(dir){
-  try{await invoke("set_download_dir",{path:dir})}
-  catch(error){console.warn("Could not restore the saved download folder:",error);dir=configuredDir;localStorage.dir=dir}
- }else{dir=configuredDir;localStorage.dir=dir}
-}).catch(error=>console.warn("Could not load the download folder:",error));
 checkForUpdate();
 </script>
 </body>

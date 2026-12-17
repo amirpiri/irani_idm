@@ -262,6 +262,17 @@ let currentDownload=null;
 let proxyEnabled=null;
 let lastProgress=null;
 let progressActivityTimer=null;
+function applyUiPreferences(preferences){
+ if(supportedLanguages.includes(preferences.lang)){lang=preferences.lang;localStorage.lang=lang}
+ if(["system","light","dark"].includes(preferences.theme)){themeMode=preferences.theme;localStorage.theme=themeMode}
+ if(colorThemes.includes(preferences.colorTheme)){colorTheme=preferences.colorTheme;localStorage.colorTheme=colorTheme}
+ if(preferences.appScale!==undefined)localStorage.appScale=preferences.appScale;
+ if(preferences.appFontSize!==undefined)localStorage.appFontSize=preferences.appFontSize;
+ applyLanguage(lang);applyTheme();applyDisplaySettings();
+}
+invoke("get_ui_preferences").then(applyUiPreferences).catch(error=>console.warn("Could not load saved UI preferences:",error));
+listen("ui-preferences-changed",event=>applyUiPreferences(event.payload))
+ .catch(error=>console.warn("Could not sync UI preferences:",error));
 function updateProgressActivity(download){
  const progress=$("overallBar").parentElement;
  const active=download.status==="downloading";

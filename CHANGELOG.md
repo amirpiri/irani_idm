@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.4]
+
+### Fixed
+- Persist interface preferences in application data and sync them to download-detail windows.
+- Load the configured download folder from application data so stale webview storage cannot overwrite it at startup.
+- Close webviews normally on tray exit so settings can finish saving.
+
 ## [2.0.3]
 
 ### Fixed

@@ -39,6 +39,110 @@ struct CompletionActionState {
     store: PathBuf,
 }
 
+#[derive(Default)]
+struct QuitState(AtomicBool);
+
+impl QuitState {
+    fn request(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    fn is_requested(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+#[derive(Clone)]
+struct UiPreferencesState {
+    values: Arc<Mutex<HashMap<String, String>>>,
+    store: PathBuf,
+}
+
+impl UiPreferencesState {
+    fn load(data_dir: &Path) -> Self {
+        let store = data_dir.join("ui-preferences.json");
+        let values = std::fs::read(&store)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<HashMap<String, String>>(&bytes).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(key, value)| validate_ui_preference(key, value).is_ok())
+            .collect();
+        Self {
+            values: Arc::new(Mutex::new(values)),
+            store,
+        }
+    }
+
+    fn get(&self) -> Result<HashMap<String, String>, String> {
+        self.values
+            .lock()
+            .map(|values| values.clone())
+            .map_err(|_| "UI preferences are unavailable".into())
+    }
+
+    fn set(&self, updates: HashMap<String, String>) -> Result<(), String> {
+        for (key, value) in &updates {
+            validate_ui_preference(key, value)?;
+        }
+
+        let mut values = self
+            .values
+            .lock()
+            .map_err(|_| "UI preferences are unavailable")?;
+        let mut next = values.clone();
+        next.extend(updates);
+        let bytes = serde_json::to_vec_pretty(&next).map_err(|error| error.to_string())?;
+        std::fs::write(&self.store, bytes).map_err(|error| error.to_string())?;
+        *values = next;
+        Ok(())
+    }
+}
+
+fn validate_ui_preference(key: &str, value: &str) -> Result<(), String> {
+    let valid = match key {
+        "lang" => ["en", "fa", "zh", "ru", "ar", "ur", "nl", "es"].contains(&value),
+        "theme" => ["system", "light", "dark"].contains(&value),
+        "colorTheme" => [
+            "ocean", "violet", "emerald", "sunset", "rose", "cyan", "amber", "indigo", "mint",
+            "coral", "graphite", "pastel",
+        ]
+        .contains(&value),
+        "appScale" => value
+            .parse::<u32>()
+            .map(|value| (80..=120).contains(&value))
+            .unwrap_or(false),
+        "appFontSize" => value
+            .parse::<u32>()
+            .map(|value| (12..=18).contains(&value))
+            .unwrap_or(false),
+        "windowOpacity" => value
+            .parse::<u32>()
+            .map(|value| (30..=100).contains(&value))
+            .unwrap_or(false),
+        "sortKey" => {
+            value.is_empty()
+                || [
+                    "name",
+                    "addedAt",
+                    "size",
+                    "connections",
+                    "status",
+                    "timeLeft",
+                    "speed",
+                ]
+                .contains(&value)
+        }
+        "sortDirection" => ["ascending", "descending"].contains(&value),
+        _ => false,
+    };
+    if valid {
+        Ok(())
+    } else {
+        Err(format!("Invalid UI preference: {key}"))
+    }
+}
+
 impl CompletionActionState {
     fn load(data_dir: &Path) -> Self {
         let store = data_dir.join("completion-action.txt");
@@ -425,6 +529,19 @@ fn set_scheduler_settings(
     settings: SchedulerSettings,
 ) -> Result<(), String> {
     state.set(settings)
+}
+
+#[tauri::command]
+fn get_ui_preferences(state: State<UiPreferencesState>) -> Result<HashMap<String, String>, String> {
+    state.get()
+}
+
+#[tauri::command]
+fn set_ui_preferences(
+    state: State<UiPreferencesState>,
+    preferences: HashMap<String, String>,
+) -> Result<(), String> {
+    state.set(preferences)
 }
 
 #[tauri::command]
@@ -1047,7 +1164,7 @@ fn set_download_dir(
     download_dir: State<'_, DownloadDirectory>,
     path: String,
     app: tauri::AppHandle,
-) -> Result<(), String> {
+) -> Result<String, String> {
     let path = if path.trim().is_empty() {
         downloads_dir().ok_or("Could not find the Downloads folder")?
     } else {
@@ -1070,7 +1187,9 @@ fn set_download_dir(
         .0
         .lock()
         .map_err(|_| "Download directory settings are unavailable")? = path;
-    Ok(())
+    download_dir
+        .get()
+        .map(|path| path.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
@@ -1127,6 +1246,7 @@ pub fn run() {
             }
             let mgr = Manager::load(&dir);
             let scheduler_state = SchedulerState::load(&dir);
+            let ui_preferences = UiPreferencesState::load(&dir);
             let initial_scheduler_settings = scheduler_state
                 .get()
                 .map_err(|error| std::io::Error::new(std::io::ErrorKind::Other, error))?;
@@ -1141,6 +1261,8 @@ pub fn run() {
             }
             app.manage(mgr.clone());
             app.manage(scheduler_state.clone());
+            app.manage(ui_preferences);
+            app.manage(QuitState::default());
             let download_dir =
                 DownloadDirectory(Arc::new(Mutex::new(load_download_directory(&dir))));
             app.manage(download_dir.clone());
@@ -1189,7 +1311,20 @@ pub fn run() {
                     }
                     "pause-downloads" => app.state::<Manager>().pause_all(),
                     "resume-downloads" => app.state::<Manager>().resume_all(),
-                    "quit" => app.exit(0),
+                    "quit" => {
+                        app.state::<QuitState>().request();
+                        let windows = app.webview_windows().into_values().collect::<Vec<_>>();
+                        if windows.is_empty() {
+                            app.exit(0);
+                        }
+                        for window in windows {
+                            if let Err(error) = window.close() {
+                                eprintln!("Could not close window during exit: {error}");
+                                app.exit(0);
+                                break;
+                            }
+                        }
+                    }
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
@@ -1355,6 +1490,8 @@ pub fn run() {
             set_completion_action,
             get_scheduler_settings,
             set_scheduler_settings,
+            get_ui_preferences,
+            set_ui_preferences,
             get_max_parallel_downloads,
             set_max_parallel_downloads,
             check_for_update,
@@ -1382,15 +1519,23 @@ pub fn run() {
             if matches!(event, tauri::RunEvent::Exit) {
                 app.state::<Manager>().save();
             }
-            if let tauri::RunEvent::WindowEvent {
-                label,
-                event: tauri::WindowEvent::CloseRequested { api, .. },
-                ..
-            } = event
-            {
-                api.prevent_close();
-                if let Some(window) = app.get_webview_window(&label) {
-                    let _ = window.hide();
+            if let tauri::RunEvent::WindowEvent { label, event, .. } = event {
+                match event {
+                    tauri::WindowEvent::CloseRequested { api, .. }
+                        if !app.state::<QuitState>().is_requested() =>
+                    {
+                        api.prevent_close();
+                        if let Some(window) = app.get_webview_window(&label) {
+                            let _ = window.hide();
+                        }
+                    }
+                    tauri::WindowEvent::Destroyed
+                        if app.state::<QuitState>().is_requested()
+                            && app.webview_windows().is_empty() =>
+                    {
+                        app.exit(0);
+                    }
+                    _ => {}
                 }
             }
         });
@@ -1400,11 +1545,12 @@ pub fn run() {
 mod tests {
     use super::{
         browser_install_guide_url, release_version, schedule_ended, schedule_is_active,
-        scheduler_end_action, validate_scheduler_settings, CompletionActionState,
-        CompletionTracker, ConnectionSettings, SchedulerSettings, SchedulerState,
-        FIREFOX_ADDON_URL,
+        load_download_directory, scheduler_end_action, validate_scheduler_settings,
+        CompletionActionState, CompletionTracker, ConnectionSettings, SchedulerSettings,
+        SchedulerState, UiPreferencesState, FIREFOX_ADDON_URL,
     };
     use chrono::NaiveTime;
+    use std::collections::HashMap;
 
     #[test]
     fn completion_action_persists_and_rejects_invalid_values() {
@@ -1556,6 +1702,60 @@ mod tests {
             ..SchedulerSettings::default()
         };
         assert!(validate_scheduler_settings(&invalid).is_err());
+        std::fs::remove_dir_all(data_dir).unwrap();
+    }
+
+    #[test]
+    fn ui_preferences_persist_and_reject_invalid_values() {
+        let data_dir = std::env::temp_dir().join(format!(
+            "irani-idm-ui-settings-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&data_dir).unwrap();
+
+        let settings = UiPreferencesState::load(&data_dir);
+        settings
+            .set(HashMap::from([
+                ("theme".into(), "dark".into()),
+                ("colorTheme".into(), "violet".into()),
+            ]))
+            .unwrap();
+        let reloaded = UiPreferencesState::load(&data_dir).get().unwrap();
+        assert_eq!(reloaded.get("theme").map(String::as_str), Some("dark"));
+        assert_eq!(
+            reloaded.get("colorTheme").map(String::as_str),
+            Some("violet")
+        );
+        assert!(settings
+            .set(HashMap::from([("theme".into(), "invalid".into())]))
+            .is_err());
+
+        std::fs::remove_dir_all(data_dir).unwrap();
+    }
+
+    #[test]
+    fn download_directory_loads_the_saved_path() {
+        let data_dir = std::env::temp_dir().join(format!(
+            "irani-idm-download-dir-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let download_dir = data_dir.join("chosen-downloads");
+        std::fs::create_dir_all(&download_dir).unwrap();
+        std::fs::write(
+            data_dir.join("download-directory.txt"),
+            download_dir.to_string_lossy().as_bytes(),
+        )
+        .unwrap();
+
+        assert_eq!(load_download_directory(&data_dir), download_dir);
         std::fs::remove_dir_all(data_dir).unwrap();
     }
 
