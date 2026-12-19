@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.1]
+
+### Fixed
+- Keep the active progress-bar highlight inside the filled portion and replace the harsh white sweep with a softer sheen.
+
 ## [2.1.0]
 
 ### Changed
