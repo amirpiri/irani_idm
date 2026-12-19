@@ -1,6 +1,6 @@
 # Irani IDM Browser Integration — Privacy Policy
 
-**Last updated: 2026-11-20**
+**Last updated: 2026-12-19**
 
 Irani IDM Browser Integration hands browser download URLs to the Irani IDM
 desktop application on the same device. The extension does not operate an
@@ -19,13 +19,15 @@ passwords, or unrelated browsing history.
 ## How the information is used
 
 After the user enables handoff in the extension's first-run Options page,
-Chrome and Edge pass the original URL to the Irani IDM desktop application
-through a Native Messaging host and a local named pipe. The browser download is
-cancelled only after the desktop application confirms that it accepted the URL.
-No custom-protocol browser tab is opened. Firefox continues to use the operating
-system's local `iranidm://` protocol handler. If the user declines or disables
-handoff, browser downloads continue normally and their URLs are not handed to
-Irani IDM.
+the extension pauses the browser download, then Chrome and Edge pass the
+download URL to the Irani IDM desktop application through a Native Messaging
+host and a local named pipe. The browser download is cancelled only after the
+desktop application confirms that it accepted the URL. If Irani IDM cannot
+accept the download, the paused browser download is resumed. No custom-protocol
+browser tab is opened. Firefox continues to use the operating system's local
+`iranidm://` protocol handler, and likewise resumes the browser download if
+that handoff cannot start. If the user declines or disables handoff, browser
+downloads continue normally and their URLs are not handed to Irani IDM.
 
 The extension itself does not send URLs to the Irani IDM publisher, an
 analytics provider, or another extension-operated remote service. It does not
@@ -54,8 +56,9 @@ the browser download URL.
 
 ## Permissions
 
-- **downloads:** detect new browser downloads and cancel the browser transfer
-  only after Irani IDM confirms that it accepted the URL.
+- **downloads:** detect new browser downloads, pause the browser transfer
+  during handoff, cancel it only after Irani IDM accepts the URL, and resume
+  the browser download if the handoff fails.
 - **storage:** remember whether the user has enabled download handoff and the
   version of the consent they accepted.
 - **nativeMessaging (Chrome and Edge):** send the full URL of an explicitly

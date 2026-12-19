@@ -23,7 +23,7 @@ Rust backend (reqwest + tokio) + Tauri 2 shell. The UI is plain HTML/CSS/JS in `
 - English + Persian UI (switch in Settings; RTL layout applied automatically)
 - Adjustable interface scale and font size
 - Application version display, GitHub project shortcut, and automatic latest-release checks with a download prompt
-- Locally bundled Vazirmatn fonts and colorful vector toolbar icons for consistent rendering
+- Locally bundled Vazirmatn fonts and a compact vector toolbar for consistent rendering
 - Browser integration that sends HTTP/HTTPS downloads to Irani IDM
 
 ### Recent additions (November 12–26, 2026)
@@ -33,7 +33,7 @@ Rust backend (reqwest + tokio) + Tauri 2 shell. The UI is plain HTML/CSS/JS in `
 - System-tray controls and background operation when the main window is closed.
 - Browser handoff with first-run consent and a toolbar toggle; Chrome and Edge use automatic Native Messaging setup, and Firefox is available as a signed Mozilla Add-ons release.
 - New Chinese, Russian, Arabic, Urdu, Dutch, and Spanish translations, including RTL support for Arabic and Urdu.
-- The 2.0 glass interface, pastel theme, and animated sparkle effects.
+- The 2.0 glass interface, pastel theme, and a later visual refresh of the main and download-detail windows.
 
 ## Screenshots
 
@@ -122,7 +122,7 @@ description. If a matching version section is missing, it uses `Unreleased`.
 1. Install Irani IDM and launch it once so Windows can register the `iranidm://` URL handler and install the bundled Native Messaging host (this also works with the portable build).
 2. Open **Settings → General → Browser integration**. The Firefox button opens the published [Mozilla Add-ons listing](https://addons.mozilla.org/en-US/firefox/addon/irani-idm-browser-integration/); Chrome and Edge open their step-by-step installation guides in the language currently selected in Settings. The Firefox guide is available from the repository for temporary testing.
 3. Install Firefox directly from Mozilla Add-ons. For Chrome and Edge, download the matching ZIP from a GitHub release, extract it, then use **Developer mode → Load unpacked**. Restart Irani IDM after loading either Chrome or Edge extension; the app discovers its ID and registers Native Messaging automatically.
-4. After installation, review the extension's first-run consent page. Download handoff is disabled until the user explicitly enables it. Use the Irani IDM toolbar button to turn download catching on or off at any time; the full Options page remains available for privacy details. If no choice has been saved and the user starts a download, the extension opens Options once to remind them; it never enables handoff automatically. Firefox additionally asks for its optional download-URL and download-action data permissions; handoff stays disabled if either is denied or revoked. Once enabled, HTTP/HTTPS downloads started in the browser are handed to Irani IDM and saved in the app's Downloads folder using its default eight connections. Turning handoff off leaves downloads in the browser. Links requiring an authenticated browser session, cookies, or browser-only headers may not be downloadable by the app.
+4. After installation, review the extension's first-run consent page. Download handoff is disabled until the user explicitly enables it. Use the Irani IDM toolbar button to turn download catching on or off at any time; the full Options page remains available for privacy details. If no choice has been saved and the user starts a download, the extension opens Options once to remind them; it never enables handoff automatically. Firefox additionally asks for its optional download-URL and download-action data permissions; handoff stays disabled if either is denied or revoked. Once enabled, HTTP/HTTPS downloads started in the browser are paused, handed to Irani IDM, and saved in the app's Downloads folder using its default eight connections. The browser copy is removed only after Irani IDM accepts the download; if the handoff fails, the browser download resumes. Turning handoff off leaves downloads in the browser. Links requiring an authenticated browser session, cookies, or browser-only headers may not be downloadable by the app.
 
 The complete [English and Persian browser installation guides](docs/extensions/README.md) are also available directly in the repository.
 

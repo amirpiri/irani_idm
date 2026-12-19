@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0]
+
+### Changed
+- Refresh the desktop interface with a cleaner layout, clearer download rows, and a more readable details window.
+- Increase dark-mode contrast for text, borders, selection, progress tracks, and file-type badges.
+- Pause a browser download first, hand it to Irani IDM, and remove the browser copy only after the handoff succeeds. If the handoff fails, the browser download resumes.
+- Refresh the README screenshots with the new interface.
+
+### Fixed
+- Catch fresh browser downloads that appear while the extension is starting, including the download that woke the service worker.
+- Retry a download handoff when the browser reports the final URL after a redirect or a delayed download event.
+
 ## [2.0.4]
 
 ### Fixed

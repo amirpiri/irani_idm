@@ -6,8 +6,8 @@ const vm = require('node:vm');
 
 const extensionRoot = path.resolve(__dirname, '..');
 
-function loadBackground({ enabled = false, firefoxData = null, deferGets = false, nativeResponse = { ok: true }, nativeError = null, startupDownloads = [], sessionState = {}, deferStartupSearch = false, startupSearchError = null } = {}) {
-  const listeners = { created: null, installed: null, removed: null, startup: null };
+function loadBackground({ enabled = false, firefoxData = null, deferGets = false, nativeResponse = { ok: true }, nativeError = null, startupDownloads = [], sessionState = {}, deferStartupSearch = false, startupSearchError = null, pauseError = null, knownDownloads = [] } = {}) {
+  const listeners = { created: null, changed: null, determining: null, installed: null, removed: null, startup: null };
   const state = {
     downloadHandoffEnabled: enabled,
     downloadHandoffConsentVersion: 0,
@@ -15,24 +15,41 @@ function loadBackground({ enabled = false, firefoxData = null, deferGets = false
     downloadHandoffPrompted: false,
     downloadHandoffPromptReason: null,
   };
-  const calls = { cancel: [], tabs: [], nativeMessages: [], openedOptions: 0, startupSearches: 0, startupQueries: [] };
+  const downloadsById = new Map([...startupDownloads, ...knownDownloads].map((download) => [download.id, { state: 'in_progress', paused: false, ...download }]));
+  const calls = { cancel: [], pause: [], resume: [], erase: [], tabs: [], nativeMessages: [], openedOptions: 0, startupSearches: 0, startupQueries: [] };
   const pendingGets = [];
   let pendingStartupSearch = null;
   const chrome = {
     downloads: {
       onCreated: { addListener: (fn) => { listeners.created = fn; } },
+      onChanged: { addListener: (fn) => { listeners.changed = fn; } },
+      onDeterminingFilename: { addListener: (fn) => { listeners.determining = fn; } },
       search: (query, callback) => {
         calls.startupSearches += 1;
         calls.startupQueries.push(query);
         const respond = () => {
-          chrome.runtime.lastError = startupSearchError ? { message: startupSearchError } : undefined;
-          callback(startupDownloads);
+          chrome.runtime.lastError = startupSearchError && !query?.id ? { message: startupSearchError } : undefined;
+          if (query && Number.isInteger(query.id)) callback(downloadsById.has(query.id) ? [downloadsById.get(query.id)] : []);
+          else callback(startupDownloads);
           chrome.runtime.lastError = undefined;
         };
-        if (deferStartupSearch) pendingStartupSearch = respond;
+        if (deferStartupSearch && !(query && Number.isInteger(query.id))) pendingStartupSearch = respond;
         else respond();
       },
+      pause: (id, callback) => {
+        calls.pause.push(id);
+        chrome.runtime.lastError = pauseError ? { message: pauseError } : undefined;
+        if (!pauseError && downloadsById.has(id)) downloadsById.get(id).paused = true;
+        callback();
+        chrome.runtime.lastError = undefined;
+      },
+      resume: (id, callback) => {
+        calls.resume.push(id);
+        if (downloadsById.has(id)) downloadsById.get(id).paused = false;
+        callback();
+      },
       cancel: (id, callback) => { calls.cancel.push(id); callback(); },
+      erase: (query, callback) => { calls.erase.push(query.id); callback([]); },
     },
     storage: {
       local: {
@@ -77,155 +94,222 @@ function loadBackground({ enabled = false, firefoxData = null, deferGets = false
     navigator: { userAgent: firefoxData === null ? 'Mozilla/5.0 Chrome/157.0.0.0 Safari/537.36' : 'Mozilla/5.0 Firefox/140.0' },
     console: { info() {}, warn() {}, error() {} },
     encodeURIComponent,
+    setTimeout,
+    clearTimeout,
+    Date,
   };
   vm.runInNewContext(fs.readFileSync(path.join(extensionRoot, 'background.js'), 'utf8'), sandbox);
   return {
-    listeners, state, calls, sessionState,
+    listeners, state, calls, sessionState, downloadsById,
     flushGets: () => pendingGets.splice(0).forEach((callback) => callback()),
     flushStartupSearch: () => { const callback = pendingStartupSearch; pendingStartupSearch = null; callback?.(); },
+    flush: async () => {
+      for (let index = 0; index < 12; index += 1) await Promise.resolve();
+      await new Promise((resolve) => setImmediate(resolve));
+    },
   };
 }
 
-const sampleDownload = { id: 42, url: 'https://files.example.test/file.zip?token=private', byExtensionId: undefined };
+const sampleDownload = { id: 42, url: 'https://files.example.test/file.zip?token=private', byExtensionId: undefined, startTime: new Date().toISOString(), state: 'in_progress' };
+const historicalDownload = (overrides = {}) => ({
+  ...sampleDownload,
+  startTime: new Date(Date.now() - 60_000).toISOString(),
+  ...overrides,
+});
 
-test('download handoff is disabled by default', () => {
-  const { listeners, calls, state } = loadBackground();
+test('download handoff is disabled by default', async () => {
+  const { listeners, calls, state, flush } = loadBackground();
   listeners.created(sampleDownload);
+  await flush();
   assert.deepEqual(calls.cancel, []);
   assert.deepEqual(calls.tabs, []);
   assert.equal(calls.openedOptions, 1);
   assert.equal(state.downloadHandoffPrompted, true);
   assert.equal(state.downloadHandoffPromptReason, 'download-attempt');
-  listeners.created(sampleDownload);
+  listeners.created({ ...sampleDownload, id: 43 });
+  await flush();
   assert.equal(calls.openedOptions, 1, 'the reminder is shown only once until the user makes a choice');
 });
 
-test('a legacy disabled preference gets one recovery prompt because old versions could not distinguish an opt-out from a runtime reset', () => {
-  const { listeners, calls, state } = loadBackground();
+test('a legacy disabled preference gets one recovery prompt because old versions could not distinguish an opt-out from a runtime reset', async () => {
+  const { listeners, calls, state, flush } = loadBackground();
   state.downloadHandoffConsentVersion = 2;
   listeners.created(sampleDownload);
+  await flush();
   assert.equal(state.downloadHandoffPrompted, true);
   assert.equal(calls.openedOptions, 1);
 });
 
-test('a new explicitly saved opt-out is respected without repeatedly prompting', () => {
-  const { listeners, calls, state } = loadBackground();
+test('a new explicitly saved opt-out is respected without repeatedly prompting', async () => {
+  const { listeners, calls, state, flush } = loadBackground();
   state.downloadHandoffConsentVersion = 2;
   state.downloadHandoffDecisionMade = true;
   listeners.created(sampleDownload);
+  await flush();
   assert.equal(state.downloadHandoffPrompted, false);
   assert.equal(calls.openedOptions, 0);
 });
 
-test('enabled Chromium handoff sends the URL through Native Messaging and cancels only after acceptance', () => {
-  const { listeners, calls } = loadBackground({ enabled: true });
+test('enabled Chromium handoff pauses first, then sends the URL and removes the browser copy only after acceptance', async () => {
+  const { listeners, calls, flush } = loadBackground({ enabled: true, knownDownloads: [sampleDownload] });
   listeners.created(sampleDownload);
+  await flush();
+  assert.deepEqual(calls.pause, [42]);
   assert.deepEqual(calls.cancel, [42]);
+  assert.deepEqual(calls.erase, [42]);
   assert.equal(calls.nativeMessages.length, 1);
   assert.equal(calls.nativeMessages[0].host, 'com.iranidm.browser');
   assert.equal(calls.nativeMessages[0].message.url, sampleDownload.url);
   assert.deepEqual(calls.tabs, [], 'Chromium handoff must not create a restorable custom-protocol tab');
+  assert.deepEqual(calls.resume, []);
 });
 
-test('Chromium ignores existing downloads of every state when the extension starts', () => {
-  const restoredDownload = { ...sampleDownload, id: 220, state: 'in_progress' };
-  const completedDownload = { ...sampleDownload, id: 219, state: 'complete' };
-  const { listeners, calls } = loadBackground({ enabled: true, startupDownloads: [restoredDownload, completedDownload] });
+test('Chromium ignores historical downloads of every state when the extension starts', async () => {
+  const restoredDownload = historicalDownload({ id: 220, state: 'in_progress' });
+  const completedDownload = historicalDownload({ id: 219, state: 'complete' });
+  const { listeners, calls, flush } = loadBackground({ enabled: true, startupDownloads: [restoredDownload, completedDownload] });
   listeners.created(restoredDownload);
   listeners.created(completedDownload);
-  assert.equal(calls.startupSearches, 1);
-  assert.equal(Object.keys(calls.startupQueries[0]).length, 0, 'the startup snapshot must include completed and interrupted records too');
+  await flush();
+  assert.equal(calls.startupQueries.some((query) => Object.keys(query).length === 0), true, 'the startup snapshot must include completed and interrupted records too');
   assert.deepEqual(calls.nativeMessages, [], 'existing downloads must not be imported again');
   assert.deepEqual(calls.cancel, []);
+});
+
+test('Chromium still catches a fresh download that is already visible in the startup snapshot', async () => {
+  const freshDownload = { ...sampleDownload, id: 230 };
+  const { listeners, calls, flush } = loadBackground({ enabled: true, startupDownloads: [freshDownload] });
+  listeners.created(freshDownload);
+  await flush();
+  assert.equal(calls.nativeMessages.length, 1, 'the download that woke the worker must not be swallowed by the startup snapshot');
+  assert.deepEqual(calls.cancel, [230]);
 });
 
 test('Chromium registers a browser-startup listener so the snapshot runs before restored download events', () => {
   const { listeners, calls } = loadBackground({ enabled: true });
   assert.equal(typeof listeners.startup, 'function');
-  assert.equal(calls.startupSearches, 1);
+  assert.equal(calls.startupSearches >= 1, true);
 });
 
-test('Chromium waits for the startup snapshot before deciding whether a created event is new', () => {
-  const restoredDownload = { ...sampleDownload, id: 221, state: 'in_progress' };
-  const { listeners, calls, flushStartupSearch } = loadBackground({
+test('Chromium waits for the startup snapshot before deciding whether a created event is new', async () => {
+  const restoredDownload = historicalDownload({ id: 221, state: 'in_progress' });
+  const { listeners, calls, flushStartupSearch, flush } = loadBackground({
     enabled: true,
     startupDownloads: [restoredDownload],
     deferStartupSearch: true,
   });
   listeners.created(restoredDownload);
+  await flush();
   assert.deepEqual(calls.nativeMessages, [], 'do not hand off before the startup snapshot is ready');
   flushStartupSearch();
+  await flush();
   assert.deepEqual(calls.nativeMessages, [], 'the queued restored event must be ignored after the snapshot');
 });
 
-test('Chromium drops queued startup events if the existing-download snapshot fails', () => {
-  const { listeners, calls, flushStartupSearch } = loadBackground({ enabled: true, deferStartupSearch: true, startupSearchError: 'API unavailable' });
+test('Chromium still hands off a fresh queued download if the existing-download snapshot fails', async () => {
+  const { listeners, calls, flushStartupSearch, flush } = loadBackground({ enabled: true, deferStartupSearch: true, startupSearchError: 'API unavailable', knownDownloads: [sampleDownload] });
   listeners.created(sampleDownload);
   flushStartupSearch();
-  assert.deepEqual(calls.nativeMessages, [], 'uncertain startup events must not be imported');
+  await flush();
+  assert.equal(calls.nativeMessages.length, 1, 'a fresh download should still be caught when the snapshot fails');
   listeners.created({ ...sampleDownload, id: 44 });
-  assert.equal(calls.nativeMessages.length, 1, 'new downloads after startup should still work');
+  await flush();
+  assert.equal(calls.nativeMessages.length, 2, 'new downloads after startup should still work');
 });
 
-test('Chromium remembers handled IDs across service-worker restarts but accepts genuinely new IDs', () => {
-  const first = loadBackground({ enabled: true });
+test('Chromium remembers handled IDs across service-worker restarts but accepts genuinely new IDs', async () => {
+  const first = loadBackground({ enabled: true, knownDownloads: [sampleDownload] });
   first.listeners.created(sampleDownload);
+  await first.flush();
   assert.equal(first.calls.nativeMessages.length, 1);
 
-  const restarted = loadBackground({ enabled: true, sessionState: first.sessionState });
+  const restarted = loadBackground({ enabled: true, sessionState: first.sessionState, knownDownloads: [sampleDownload, { ...sampleDownload, id: 43 }] });
   restarted.listeners.created(sampleDownload);
+  await restarted.flush();
   assert.deepEqual(restarted.calls.nativeMessages, [], 'the same download ID must not be handed off twice');
   restarted.listeners.created({ ...sampleDownload, id: 43 });
+  await restarted.flush();
   assert.equal(restarted.calls.nativeMessages.length, 1, 'a new download ID should still be handed off');
 });
 
-test('Chromium keeps the browser download if the Native Messaging host is unavailable', () => {
-  const { listeners, calls } = loadBackground({ enabled: true, nativeError: 'Specified native messaging host not found' });
+test('Chromium resumes the browser download if the Native Messaging host is unavailable', async () => {
+  const { listeners, calls, flush } = loadBackground({ enabled: true, nativeError: 'Specified native messaging host not found', knownDownloads: [sampleDownload] });
   listeners.created(sampleDownload);
+  await flush();
   assert.equal(calls.nativeMessages.length, 1);
   assert.equal(calls.nativeMessages[0].host, 'com.iranidm.browser');
   assert.equal(calls.nativeMessages[0].message.url, sampleDownload.url);
+  assert.deepEqual(calls.pause, [42]);
+  assert.deepEqual(calls.resume, [42]);
   assert.deepEqual(calls.cancel, [], 'the original browser download must continue when handoff fails');
   assert.deepEqual(calls.tabs, []);
 });
 
-test('Chromium keeps the browser download if the Native Messaging host rejects the URL', () => {
-  const { listeners, calls } = loadBackground({ enabled: true, nativeResponse: { ok: false, error: 'Unsupported URL' } });
+test('Chromium resumes the browser download if the Native Messaging host rejects the URL', async () => {
+  const { listeners, calls, flush } = loadBackground({ enabled: true, nativeResponse: { ok: false, error: 'Unsupported URL' }, knownDownloads: [sampleDownload] });
   listeners.created(sampleDownload);
+  await flush();
   assert.equal(calls.nativeMessages.length, 1);
+  assert.deepEqual(calls.resume, [42]);
   assert.deepEqual(calls.cancel, []);
 });
 
-test('simultaneous downloads open the first-run Options page only once', () => {
-  const { listeners, calls, flushGets } = loadBackground({ deferGets: true });
+test('Chromium uses the redirected final URL when the original download URL is a blob', async () => {
+  const blobDownload = { ...sampleDownload, url: 'blob:https://example.test/id', finalUrl: 'https://cdn.example.test/file.zip' };
+  const { listeners, calls, flush } = loadBackground({ enabled: true, knownDownloads: [blobDownload] });
+  listeners.created(blobDownload);
+  await flush();
+  assert.equal(calls.nativeMessages.length, 1);
+  assert.equal(calls.nativeMessages[0].message.url, blobDownload.finalUrl);
+});
+
+test('Chromium waits for a later URL update when the created event has no usable URL', async () => {
+  const pending = { ...sampleDownload, url: '' };
+  const { listeners, calls, downloadsById, flush } = loadBackground({ enabled: true, knownDownloads: [pending] });
+  listeners.created(pending);
+  await flush();
+  assert.deepEqual(calls.nativeMessages, []);
+  downloadsById.set(42, { ...sampleDownload });
+  listeners.changed({ id: 42, url: { current: sampleDownload.url } });
+  await flush();
+  assert.equal(calls.nativeMessages.length, 1);
+  assert.equal(calls.nativeMessages[0].message.url, sampleDownload.url);
+});
+
+test('simultaneous downloads open the first-run Options page only once', async () => {
+  const { listeners, calls, flushGets, flush } = loadBackground({ deferGets: true, knownDownloads: [sampleDownload, { ...sampleDownload, id: 43 }] });
   listeners.created(sampleDownload);
   listeners.created({ ...sampleDownload, id: 43 });
+  await flush();
   flushGets();
+  await flush();
   assert.equal(calls.openedOptions, 1);
 });
 
-test('Chromium browser compatibility namespace does not trigger Firefox data permission checks', () => {
-  const { listeners, state, calls } = loadBackground({ enabled: true });
+test('Chromium browser compatibility namespace does not trigger Firefox data permission checks', async () => {
+  const { listeners, state, calls, flush } = loadBackground({ enabled: true, knownDownloads: [sampleDownload] });
   listeners.created(sampleDownload);
+  await flush();
   assert.equal(state.downloadHandoffEnabled, true);
   assert.deepEqual(calls.cancel, [42]);
   assert.equal(calls.nativeMessages.length, 1);
 });
 
 test('Firefox does not transfer URLs when optional data permissions are missing', async () => {
-  const { listeners, state, calls } = loadBackground({ enabled: true, firefoxData: ['browsingActivity'] });
+  const { listeners, state, calls, flush } = loadBackground({ enabled: true, firefoxData: ['browsingActivity'], knownDownloads: [sampleDownload] });
   listeners.created(sampleDownload);
-  await new Promise((resolve) => setImmediate(resolve));
+  await flush();
   assert.deepEqual(calls.cancel, []);
   assert.equal(state.downloadHandoffEnabled, false);
 });
 
-test('Firefox transfers URLs only when both optional data permissions are granted', async () => {
-  const { listeners, calls } = loadBackground({ enabled: true, firefoxData: ['browsingActivity', 'websiteActivity'] });
+test('Firefox pauses first, then opens Irani IDM and removes the browser copy only after the protocol launch succeeds', async () => {
+  const { listeners, calls, flush } = loadBackground({ enabled: true, firefoxData: ['browsingActivity', 'websiteActivity'], knownDownloads: [sampleDownload] });
   listeners.created(sampleDownload);
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(calls.cancel, [42]);
+  await flush();
+  assert.deepEqual(calls.pause, [42]);
   assert.equal(calls.tabs.length, 1);
+  assert.deepEqual(calls.cancel, [42]);
   assert.deepEqual(calls.nativeMessages, []);
 });
 
@@ -272,12 +356,14 @@ test('Firefox update revokes old data permissions before asking for consent agai
   assert.equal(calls.openedOptions, 1);
 });
 
-test('non-HTTP downloads and extension-originated downloads are ignored', () => {
-  const { listeners, calls } = loadBackground({ enabled: true });
+test('non-HTTP downloads and extension-originated downloads are ignored', async () => {
+  const { listeners, calls, flush } = loadBackground({ enabled: true });
   listeners.created({ ...sampleDownload, url: 'blob:https://example.test/id' });
-  listeners.created({ ...sampleDownload, byExtensionId: 'some-extension' });
+  listeners.created({ ...sampleDownload, id: 45, byExtensionId: 'some-extension' });
+  await flush();
   assert.deepEqual(calls.cancel, []);
   assert.deepEqual(calls.tabs, []);
+  assert.deepEqual(calls.nativeMessages, []);
 });
 
 function loadOptions({ enabled = false, permissionGranted = true, firefox = true, promptReason = null } = {}) {

@@ -4,143 +4,32 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Download - Irani IDM</title>
-<style>
-@font-face{font-family:Vazirmatn;src:url("assets/fonts/Vazirmatn-Regular.woff2") format("woff2");font-style:normal;font-weight:400;font-display:swap}
-@font-face{font-family:Vazirmatn;src:url("assets/fonts/Vazirmatn-SemiBold.woff2") format("woff2");font-style:normal;font-weight:600;font-display:swap}
-@font-face{font-family:Vazirmatn;src:url("assets/fonts/Vazirmatn-Bold.woff2") format("woff2");font-style:normal;font-weight:700;font-display:swap}
-:root{color-scheme:light;--bg:#eef2f7;--card:#fff;--tx:#1d2733;--mut:#6b7785;--bd:#d9e0e8;--ac:#2b7de9;--ok:#22a45d;--wait:#c5ced8;--er:#d33}
-:root[data-theme="dark"]{color-scheme:dark;--bg:#1b2027;--card:#252c35;--tx:#e6ebf1;--mut:#98a3b0;--bd:#37414d;--ac:#4a97ff;--ok:#22a45d;--wait:#45515e;--er:#e45555}
-:root[data-palette="violet"]{--bg:#f3effb;--card:#fff;--tx:#29213c;--mut:#776b8d;--bd:#e2d9f0;--ac:#8254d7}
-:root[data-theme="dark"][data-palette="violet"]{--bg:#201b2c;--card:#2d253d;--tx:#f0eafa;--mut:#b2a4c9;--bd:#47395d;--ac:#b18af4}
-:root[data-palette="emerald"]{--bg:#edf5f0;--card:#fff;--tx:#1c3027;--mut:#667d70;--bd:#d6e5db;--ac:#16865b}
-:root[data-theme="dark"][data-palette="emerald"]{--bg:#192720;--card:#23352b;--tx:#e5f4eb;--mut:#9bb8a6;--bd:#365343;--ac:#42c98c}
-:root[data-palette="sunset"]{--bg:#fff2e9;--card:#fff;--tx:#42291f;--mut:#927365;--bd:#f0d9ca;--ac:#e66b3d}
-:root[data-theme="dark"][data-palette="sunset"]{--bg:#2b201d;--card:#3a2b26;--tx:#fff0e8;--mut:#c5a294;--bd:#594039;--ac:#ff9367}
-:root[data-palette="rose"]{--bg:#fff0f4;--card:#fff;--tx:#3c202c;--mut:#8d6877;--bd:#efd7e0;--ac:#d94e83}
-:root[data-theme="dark"][data-palette="rose"]{--bg:#2b1d26;--card:#392632;--tx:#ffedf4;--mut:#c39bad;--bd:#563849;--ac:#f47cab}
-:root[data-palette="cyan"]{--bg:#eaf5f8;--card:#fff;--tx:#19313a;--mut:#63808a;--bd:#d1e5eb;--ac:#078ba8}
-:root[data-theme="dark"][data-palette="cyan"]{--bg:#18272c;--card:#22363d;--tx:#e6f7fb;--mut:#98b9c2;--bd:#34515a;--ac:#40c5df}
-:root[data-palette="amber"]{--bg:#faf4e8;--card:#fff;--tx:#382d19;--mut:#887653;--bd:#e9dfc8;--ac:#bd821b}
-:root[data-theme="dark"][data-palette="amber"]{--bg:#29251b;--card:#383122;--tx:#fff5dc;--mut:#c3b18a;--bd:#55482d;--ac:#edb94e}
-:root[data-palette="indigo"]{--bg:#eef0fb;--card:#fff;--tx:#222747;--mut:#68719a;--bd:#d9def2;--ac:#5865d9}
-:root[data-theme="dark"][data-palette="indigo"]{--bg:#1d2036;--card:#292e49;--tx:#eef0ff;--mut:#a5acd2;--bd:#41496d;--ac:#929cff}
-:root[data-palette="mint"]{--bg:#eaf7f3;--card:#fff;--tx:#1d3933;--mut:#64847b;--bd:#d0e9e1;--ac:#159b83}
-:root[data-theme="dark"][data-palette="mint"]{--bg:#182b28;--card:#233b36;--tx:#e7faf5;--mut:#9bbeb4;--bd:#365b51;--ac:#51d3b5}
-:root[data-palette="coral"]{--bg:#fff0ed;--card:#fff;--tx:#432522;--mut:#956e68;--bd:#f1d8d2;--ac:#ed6658}
-:root[data-theme="dark"][data-palette="coral"]{--bg:#2d201f;--card:#3c2b29;--tx:#fff0ed;--mut:#c5a09a;--bd:#60413d;--ac:#ff9385}
-:root[data-palette="graphite"]{--bg:#eff1f3;--card:#fff;--tx:#252b33;--mut:#707b87;--bd:#d9dee4;--ac:#566474}
-:root[data-theme="dark"][data-palette="graphite"]{--bg:#1d2229;--card:#292f38;--tx:#edf1f5;--mut:#a2acb8;--bd:#414b58;--ac:#a8bacd}
-:root[data-palette="pastel"]{--bg:#f6f1fb;--card:#fffaff;--tx:#372f45;--mut:#756b83;--bd:#e7dff0;--ac:#9667c7;--ok:#6daa8a;--er:#d97791}
-:root[data-theme="dark"][data-palette="pastel"]{--bg:#211c2b;--card:#2d2639;--tx:#f7efff;--mut:#b4a5c4;--bd:#493b57;--ac:#c49aef;--ok:#7cc9a4;--er:#f08eab}
-:root{--app-scale:1;--app-font-size:14px}
-*{box-sizing:border-box}
-html,body{min-height:100%;margin:0}
-body{zoom:var(--app-scale);min-width:0;padding:clamp(10px,2.5vw,20px);font:var(--app-font-size) "Vazirmatn","Segoe UI",Tahoma,system-ui,sans-serif;background:var(--bg);color:var(--tx)}
-main{width:100%;max-width:760px;min-width:0;margin:0 auto;container-name:download-layout;container-type:inline-size}
-.card{min-width:0;background:var(--card);border:1px solid var(--bd);border-radius:11px;padding:14px;margin-bottom:12px}
-.progress{height:20px;position:relative;overflow:hidden;border-radius:6px;background:var(--bg)}
-.progress>span{display:block;position:relative;height:100%;background:var(--ac);transition:width .3s}
-.progress.is-active>span{animation:progress-glow 1.2s ease-in-out infinite alternate}
-.progress.is-active>span::after{content:"";position:absolute;inset:0;background-image:repeating-linear-gradient(45deg,color-mix(in srgb,#fff 22%,transparent) 0 25%,transparent 25% 50%,color-mix(in srgb,#fff 22%,transparent) 50% 75%,transparent 75% 100%);background-size:1rem 1rem;animation:progress-stripes 1s linear infinite}
-@keyframes progress-glow{from{filter:brightness(1);box-shadow:0 0 3px color-mix(in srgb,var(--ac) 35%,transparent)}to{filter:brightness(1.3);box-shadow:0 0 12px color-mix(in srgb,var(--ac) 75%,transparent)}}
-@keyframes progress-stripes{from{background-position:1rem 0}to{background-position:0 0}}
-@media(prefers-reduced-motion:reduce){.progress.is-active>span,.progress.is-active>span::after{animation:none}.progress>span{transition:none}}
-.progress>strong{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--tx);text-align:center;font-size:.857em;line-height:20px;pointer-events:none}
-.progress.is-over-half>strong{color:color-mix(in srgb,var(--tx) 10%,#000);font-weight:700;text-shadow:0 0 2px var(--card),0 0 4px var(--card)}
-:root[data-theme="dark"] .progress.is-over-half>strong{color:var(--tx);text-shadow:0 0 2px var(--card),0 0 4px var(--card)}
-.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 20px;margin-top:12px}
-.stat{display:flex;min-width:0;justify-content:space-between;gap:10px}
-.stat span:last-child{min-width:0;text-align:end;overflow-wrap:anywhere}
-.stat span:first-child,.segment-info{color:var(--mut)}
-.proxy-badge{display:inline-flex;align-items:center;gap:4px;margin-top:10px;padding:3px 9px;border:1px solid color-mix(in srgb,var(--ok) 45%,var(--bd));border-radius:999px;background:color-mix(in srgb,var(--ok) 10%,var(--card));color:var(--ok);font-size:.86em;font-weight:600}
-.proxy-badge[hidden]{display:none!important}
-.country-value{display:inline-flex;align-items:center;justify-content:flex-end;gap:6px;min-width:0}
-.country-flag{display:block;width:24px;height:18px;object-fit:cover;border:1px solid var(--bd);border-radius:2px;flex:none}
-.country-flag[hidden]{display:none}
-.section-title{font-weight:600;margin:0 0 10px}
-details.section-title>summary{cursor:pointer;user-select:none;list-style-position:inside}
-details.section-title[open]>summary{margin-bottom:10px}
-.pieces{display:flex;direction:ltr;gap:3px;height:24px;padding:3px;background:var(--bg);border-radius:5px}
-.piece{flex:1;min-width:3px;position:relative;overflow:hidden;background:var(--wait);border-radius:2px}
-.piece>span{position:absolute;inset-block:0;left:0;background:var(--ac)}
-.piece.done>span{background:var(--ok)}
-.segment-list{display:grid;gap:8px;margin-top:12px}
-.segment-row{display:grid;min-width:0;grid-template-columns:minmax(0,.7fr) minmax(100px,1fr) minmax(0,.7fr);gap:10px;align-items:center}
-.segment-info{text-align:end;overflow-wrap:anywhere}
-.buttons{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:14px}
-button{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--bd);border-radius:7px;padding:7px 12px;cursor:pointer}
-button:hover:not(:disabled){border-color:var(--ac)}
-button:disabled{opacity:.5;cursor:default}
-.primary{background:var(--ac);border-color:var(--ac);color:#fff}
-.limit{display:flex;align-items:center;justify-content:center;gap:6px}
-.limit input{width:85px}
-input{font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:5px}
-#error{color:var(--er);white-space:pre-wrap;overflow-wrap:anywhere}
-@container download-layout (max-width:620px){
- .card{padding:12px}
- .segment-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
- .segment-info{grid-column:1/-1;text-align:start}
-}
-@container download-layout (max-width:380px){
- .stats{grid-template-columns:minmax(0,1fr)}
- .limit{flex-wrap:wrap}
-}
-body{background:radial-gradient(ellipse at 6% -12%,color-mix(in srgb,var(--ac) 20%,transparent),transparent 44%),radial-gradient(ellipse at 98% 12%,color-mix(in srgb,var(--ac) 11%,transparent),transparent 36%),linear-gradient(145deg,var(--bg),color-mix(in srgb,var(--bg) 88%,var(--ac)));background-attachment:fixed}
-.card{background:linear-gradient(145deg,color-mix(in srgb,var(--card) 76%,transparent),color-mix(in srgb,var(--card) 56%,var(--ac)));backdrop-filter:blur(30px) saturate(1.6);-webkit-backdrop-filter:blur(30px) saturate(1.6);border-color:color-mix(in srgb,var(--ac) 26%,var(--bd));box-shadow:0 14px 36px color-mix(in srgb,#000 8%,transparent),0 0 28px color-mix(in srgb,var(--ac) 10%,transparent),inset 0 1px color-mix(in srgb,#fff 68%,transparent)}
-.progress{box-shadow:inset 0 1px 5px color-mix(in srgb,#000 12%,transparent),0 0 0 1px color-mix(in srgb,var(--ac) 12%,transparent)}
-.progress>span{box-shadow:0 0 14px color-mix(in srgb,var(--ac) 48%,transparent)}
-.progress.is-active>span{filter:saturate(1.15)}
-.pieces{box-shadow:inset 0 1px 5px color-mix(in srgb,#000 10%,transparent)}
-.piece>span{filter:drop-shadow(0 0 5px color-mix(in srgb,var(--ac) 45%,transparent))}
-button,input{transition:border-color .18s ease,background .18s ease,box-shadow .18s ease,transform .18s ease}
-button{background:linear-gradient(145deg,color-mix(in srgb,var(--card) 74%,transparent),color-mix(in srgb,var(--card) 54%,var(--ac)));backdrop-filter:blur(18px) saturate(1.45);-webkit-backdrop-filter:blur(18px) saturate(1.45);border-color:color-mix(in srgb,var(--ac) 20%,var(--bd));box-shadow:0 5px 16px color-mix(in srgb,#000 6%,transparent),inset 0 1px color-mix(in srgb,#fff 68%,transparent)}
-button:hover:not(:disabled){border-color:var(--ac);box-shadow:0 7px 20px color-mix(in srgb,var(--ac) 16%,transparent),inset 0 1px color-mix(in srgb,#fff 48%,transparent);transform:translateY(-1px)}
-.primary{background:linear-gradient(135deg,var(--ac),color-mix(in srgb,var(--ac) 72%,#fff));box-shadow:0 5px 20px color-mix(in srgb,var(--ac) 34%,transparent),inset 0 1px color-mix(in srgb,#fff 45%,transparent)}
-input{background:color-mix(in srgb,var(--bg) 62%,transparent);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-color:color-mix(in srgb,var(--ac) 18%,var(--bd))}
-input:focus{outline:none;border-color:var(--ac);box-shadow:0 0 0 3px color-mix(in srgb,var(--ac) 15%,transparent),0 0 18px color-mix(in srgb,var(--ac) 12%,transparent)}
-button:focus-visible,input:focus-visible{outline:2px solid color-mix(in srgb,var(--ac) 78%,transparent);outline-offset:2px}
-#error:not(:empty){padding:9px 12px;border:1px solid color-mix(in srgb,var(--er) 35%,var(--bd));border-radius:9px;background:color-mix(in srgb,var(--card) 78%,transparent);backdrop-filter:blur(12px)}
-@media(prefers-reduced-motion:reduce){button,input{transition:none}button:hover:not(:disabled){transform:none}}
-body{position:relative;isolation:isolate}
-body::before{content:"";position:fixed;z-index:-1;inset:-35%;pointer-events:none;background:radial-gradient(ellipse at 34% 38%,color-mix(in srgb,var(--ac) 10%,transparent),transparent 30%),radial-gradient(ellipse at 70% 66%,color-mix(in srgb,var(--ac) 8%,transparent),transparent 28%);filter:blur(34px);animation:ambient-drift 22s ease-in-out infinite alternate}
-body::after{content:"";position:fixed;z-index:2;inset:0;pointer-events:none;opacity:.34;background-image:radial-gradient(ellipse 1px 8px at 8% 18%,color-mix(in srgb,#fff 70%,var(--ac)) 0 48%,transparent 100%),radial-gradient(ellipse 8px 1px at 8% 18%,color-mix(in srgb,#fff 70%,var(--ac)) 0 48%,transparent 100%),radial-gradient(circle at 8% 18%,color-mix(in srgb,#fff 62%,var(--ac)) 0 1.4px,transparent 3px),radial-gradient(ellipse 1px 7px at 51% 12%,color-mix(in srgb,#fff 70%,var(--ac)) 0 48%,transparent 100%),radial-gradient(ellipse 7px 1px at 51% 12%,color-mix(in srgb,#fff 70%,var(--ac)) 0 48%,transparent 100%),radial-gradient(circle at 51% 12%,color-mix(in srgb,#fff 62%,var(--ac)) 0 1.3px,transparent 3px),radial-gradient(ellipse 1px 8px at 94% 78%,color-mix(in srgb,#fff 70%,var(--ac)) 0 48%,transparent 100%),radial-gradient(ellipse 8px 1px at 94% 78%,color-mix(in srgb,#fff 70%,var(--ac)) 0 48%,transparent 100%),radial-gradient(circle at 94% 78%,color-mix(in srgb,#fff 62%,var(--ac)) 0 1.4px,transparent 3px),radial-gradient(circle at 27% 68%,color-mix(in srgb,#fff 68%,var(--ac)) 0 1px,transparent 2.5px),radial-gradient(circle at 73% 37%,color-mix(in srgb,#fff 72%,var(--ac)) 0 1.1px,transparent 2.7px),radial-gradient(circle at 39% 91%,color-mix(in srgb,#fff 72%,var(--ac)) 0 1px,transparent 2.5px);filter:drop-shadow(0 0 4px color-mix(in srgb,var(--ac) 62%,transparent));animation:glitter-twinkle 6s ease-in-out infinite alternate}
-@keyframes ambient-drift{0%{transform:translate3d(-2%,1%,0) scale(.96)}100%{transform:translate3d(3%,-2%,0) scale(1.06)}}
-@keyframes glitter-twinkle{0%,100%{opacity:.26}50%{opacity:.52}}
-@keyframes rise-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
-main>.card{animation:rise-in .5s cubic-bezier(.2,.75,.25,1) both}
-main>.card:nth-of-type(2){animation-delay:.08s}
-main>.card:nth-of-type(3){animation-delay:.16s}
-.stat{transition:color .18s ease,transform .18s ease}
-.stat:hover{color:var(--ac);transform:translateX(2px)}
-html[dir="rtl"] .stat:hover{transform:translateX(-2px)}
-.progress{border-radius:9px}
-.progress.is-active>span::before{content:"";position:absolute;inset:0 auto 0 -35%;width:30%;background:linear-gradient(90deg,transparent,color-mix(in srgb,#fff 48%,transparent),transparent);animation:progress-sheen 2.4s ease-in-out infinite}
-@keyframes progress-sheen{0%{transform:translateX(0);opacity:0}20%{opacity:.9}75%{opacity:.9}100%{transform:translateX(470%);opacity:0}}
-.card:hover{border-color:color-mix(in srgb,var(--ac) 32%,var(--bd));box-shadow:0 15px 38px color-mix(in srgb,#000 9%,transparent),0 0 30px color-mix(in srgb,var(--ac) 11%,transparent),inset 0 1px color-mix(in srgb,#fff 52%,transparent);transition:border-color .22s ease,box-shadow .22s ease}
-.primary:hover:not(:disabled){filter:brightness(1.06);box-shadow:0 8px 26px color-mix(in srgb,var(--ac) 42%,transparent),inset 0 1px color-mix(in srgb,#fff 52%,transparent)}
-details.section-title>summary{transition:color .18s ease}
-details.section-title>summary:hover{color:var(--ac)}
-.proxy-badge{box-shadow:0 0 14px color-mix(in srgb,var(--ok) 13%,transparent)}
-@media(prefers-reduced-motion:reduce){body::before,body::after,main>.card,.progress.is-active>span::before{animation:none!important}.stat,details.section-title>summary{transition:none}.stat:hover,html[dir="rtl"] .stat:hover{transform:none}}
-</style>
+<link rel="stylesheet" href="app.css">
 </head>
-<body>
+<body class="download-window">
 <main>
-  <div id="proxyBadge" class="proxy-badge" hidden>↗ <span data-i="proxyUsed"></span></div>
+  <header class="dl-head">
+    <div>
+      <div class="dl-kicker">Irani IDM</div>
+      <h1 id="fileName">—</h1>
+    </div>
+    <div id="proxyBadge" class="proxy-badge" hidden>↗ <span data-i="proxyUsed"></span></div>
+  </header>
   <section class="card">
+    <div class="progress-meta"><span id="progressLabel"></span><strong id="overallPct">0%</strong></div>
     <div class="progress" role="progressbar" aria-label="Download progress" aria-valuemin="0" aria-valuemax="100">
-      <span id="overallBar"></span><strong id="overallPct">0%</strong>
+      <span id="overallBar"></span>
     </div>
     <div class="stats">
-      <div class="stat"><span data-i="status"></span><span id="status"></span></div>
-      <div class="stat"><span data-i="addedAt"></span><span id="addedAt"></span></div>
-      <div class="stat"><span data-i="size"></span><span id="size"></span></div>
-      <div class="stat"><span data-i="downloaded"></span><span id="downloaded"></span></div>
-      <div class="stat"><span data-i="speed"></span><span id="speed"></span></div>
-      <div class="stat"><span data-i="timeLeft"></span><span id="eta"></span></div>
-      <div class="stat"><span data-i="connections"></span><span id="connections"></span></div>
-      <div class="stat"><span data-i="resumable"></span><span id="resumable"></span></div>
-      <div class="stat"><span data-i="serverCountry"></span><span class="country-value"><img id="serverFlag" class="country-flag" alt="" hidden><span id="serverCountryName">Detecting…</span></span></div>
+      <div class="stat-tile"><span data-i="status"></span><span id="status"></span></div>
+      <div class="stat-tile"><span data-i="addedAt"></span><span id="addedAt"></span></div>
+      <div class="stat-tile"><span data-i="size"></span><span id="size"></span></div>
+      <div class="stat-tile"><span data-i="downloaded"></span><span id="downloaded"></span></div>
+      <div class="stat-tile"><span data-i="speed"></span><span id="speed"></span></div>
+      <div class="stat-tile"><span data-i="timeLeft"></span><span id="eta"></span></div>
+      <div class="stat-tile"><span data-i="connections"></span><span id="connections"></span></div>
+      <div class="stat-tile"><span data-i="resumable"></span><span id="resumable"></span></div>
+      <div class="stat-tile"><span data-i="serverCountry"></span><span class="country-value"><img id="serverFlag" class="country-flag" alt="" hidden><span id="serverCountryName">Detecting…</span></span></div>
     </div>
   </section>
   <section class="card">
@@ -309,6 +198,8 @@ async function updateProxyBadge(download){
 }
 function render(download){
  document.title=`${download.name} - Irani IDM`;
+ $("fileName").textContent=download.name;
+ $("progressLabel").textContent=download.error||t(download.status);
  const hasServerCountry=Boolean(download.server_country);
  const flagUrl=countryFlagUrl(download.server_country_code);
  const flagEl=$("serverFlag");

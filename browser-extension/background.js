@@ -1,128 +1,303 @@
 const APP_SCHEME = "iranidm://download?url=";
 const NATIVE_HOST = "com.iranidm.browser";
 const CONSENT_VERSION = 2;
+const FRESH_DOWNLOAD_MS = 20000;
+const URL_WAIT_MS = 4000;
+const WORKER_STARTED_AT = Date.now();
 let consentPromptRequested = false;
 // Chromium may expose the WebExtensions `browser` compatibility namespace.
 // Only Firefox supports the data_collection permission fields used below.
 const isFirefox = typeof navigator !== "undefined" && /Firefox\//.test(navigator.userAgent);
 
-function handleCreatedDownload(download) {
-  // A URL may contain personal information or temporary access tokens. Do
-  // not transfer it until the user has explicitly enabled handoff.
-  chrome.storage.local.get({
-    downloadHandoffEnabled: false,
-    downloadHandoffConsentVersion: 0,
-    downloadHandoffDecisionMade: null,
-    downloadHandoffPrompted: false,
-  }, (settings) => {
-    if (!download.url || !/^https?:\/\//i.test(download.url) || download.byExtensionId) return;
+const seenDownloadIds = new Set();
+const handingOffIds = new Set();
+const waitingForUrl = new Map();
+const pendingCreatedDownloads = [];
+let startupReady = isFirefox;
 
-    const decisionMade = settings.downloadHandoffDecisionMade === true
-      // Older releases did not distinguish an explicit opt-out from a
-      // preference disabled by a runtime/permission error. Treat a legacy
-      // disabled state as undecided once so affected users can recover.
-      || (settings.downloadHandoffDecisionMade === null
-        && settings.downloadHandoffConsentVersion >= CONSENT_VERSION
-        && settings.downloadHandoffEnabled === true);
+function lastErrorMessage() {
+  return chrome.runtime.lastError?.message || "";
+}
 
-    const promptForConsent = () => {
-      if (decisionMade || settings.downloadHandoffPrompted || consentPromptRequested) return;
-      consentPromptRequested = true;
-      chrome.storage.local.set({
-        downloadHandoffPrompted: true,
-        downloadHandoffPromptReason: "download-attempt",
-      }, () => chrome.runtime.openOptionsPage());
-    };
-
-    if (!settings.downloadHandoffEnabled) {
-      promptForConsent();
+function callDownloads(method, ...args) {
+  return new Promise((resolve) => {
+    if (!chrome.downloads?.[method]) {
+      resolve({ ok: false, error: `${method} is unavailable` });
       return;
     }
-
-    const transferDownload = () => {
-      // Do not write full download URLs to the browser console.
-      console.info("Irani IDM detected a browser download and is handing it off.");
-
-      if (!isFirefox) {
-        // Native Messaging sends the URL directly to the desktop app. It does
-        // not navigate a tab, so Chrome cannot restore or replay a handoff.
-        chrome.runtime.sendNativeMessage(NATIVE_HOST, { url: download.url }, (response) => {
-          if (chrome.runtime.lastError || response?.ok !== true) {
-            console.warn("Irani IDM could not accept the browser download:", chrome.runtime.lastError?.message || response?.error || "Native host unavailable");
-            return;
-          }
-          chrome.downloads.cancel(download.id, () => {
-            if (chrome.runtime.lastError) {
-              console.warn("Irani IDM accepted the download, but Chrome could not cancel its copy:", chrome.runtime.lastError.message);
-            }
-          });
-        });
-        return;
-      }
-
-      // Firefox continues to use the registered protocol handler.
-      chrome.downloads.cancel(download.id, () => {
-        if (chrome.runtime.lastError) {
-          console.warn("Irani IDM could not cancel the browser download:", chrome.runtime.lastError.message);
-          return;
-        }
-        chrome.tabs.create({ url: APP_SCHEME + encodeURIComponent(download.url), active: true });
-      });
-    };
-
-    // Firefox's built-in optional data permission is a second, revocable
-    // consent gate. Never transfer URLs if it is absent or has been revoked.
-    if (isFirefox) {
-      browser.permissions.getAll().then((permissions) => {
-        const data = permissions.data_collection || [];
-        if (data.includes("browsingActivity") && data.includes("websiteActivity")) {
-          transferDownload();
-        } else {
-          chrome.storage.local.set({
-            downloadHandoffEnabled: false,
-            downloadHandoffDecisionMade: false,
-            downloadHandoffPrompted: false,
-            downloadHandoffPromptReason: "permission-missing",
-          }, () => chrome.runtime.openOptionsPage());
-        }
-      }).catch((error) => console.warn("Could not verify Firefox data permissions:", error));
-      return;
-    }
-
-    transferDownload();
+    chrome.downloads[method](...args, (...results) => {
+      const error = lastErrorMessage();
+      resolve({ ok: !error, error, results });
+    });
   });
 }
 
-if (isFirefox) {
-  chrome.downloads.onCreated.addListener(handleCreatedDownload);
-} else {
+function searchDownloads(query) {
+  return new Promise((resolve) => {
+    chrome.downloads.search(query, (downloads) => {
+      if (chrome.runtime.lastError) {
+        resolve({ ok: false, error: chrome.runtime.lastError.message, downloads: [] });
+        return;
+      }
+      resolve({ ok: true, downloads: downloads || [] });
+    });
+  });
+}
+
+function readLocalSettings() {
+  return new Promise((resolve) => {
+    chrome.storage.local.get({
+      downloadHandoffEnabled: false,
+      downloadHandoffConsentVersion: 0,
+      downloadHandoffDecisionMade: null,
+      downloadHandoffPrompted: false,
+    }, resolve);
+  });
+}
+
+function httpUrl(value) {
+  const url = String(value || "").trim();
+  return /^https?:\/\//i.test(url) ? url : "";
+}
+
+function downloadUrl(download) {
+  return httpUrl(download?.finalUrl) || httpUrl(download?.url);
+}
+
+function downloadStartedAt(download) {
+  const started = Date.parse(download?.startTime || "");
+  return Number.isFinite(started) ? started : null;
+}
+
+function isHistoricalDownload(download) {
+  const started = downloadStartedAt(download);
+  if (started !== null && started < WORKER_STARTED_AT - 2000 && Date.now() - started > FRESH_DOWNLOAD_MS) {
+    return true;
+  }
+  if ((download?.state === "complete" || download?.state === "interrupted") && started !== null && started < WORKER_STARTED_AT - 1000) {
+    return true;
+  }
+  return false;
+}
+
+function rememberDownload(id) {
+  if (!Number.isInteger(id)) return;
+  seenDownloadIds.add(id);
+  if (chrome.storage?.session) {
+    chrome.storage.session.set({ downloadHandoffSeenDownloadIds: [...seenDownloadIds] });
+  }
+}
+
+function clearUrlWait(id) {
+  const waiter = waitingForUrl.get(id);
+  if (!waiter) return;
+  clearTimeout(waiter.timer);
+  waitingForUrl.delete(id);
+}
+
+async function latestDownload(download) {
+  if (!Number.isInteger(download?.id)) return download;
+  const result = await searchDownloads({ id: download.id });
+  return result.downloads[0] || download;
+}
+
+function promptForConsent(settings, decisionMade) {
+  if (decisionMade || settings.downloadHandoffPrompted || consentPromptRequested) return;
+  consentPromptRequested = true;
+  chrome.storage.local.set({
+    downloadHandoffPrompted: true,
+    downloadHandoffPromptReason: "download-attempt",
+  }, () => chrome.runtime.openOptionsPage());
+}
+
+async function firefoxCanTransfer() {
+  const permissions = await browser.permissions.getAll();
+  const data = permissions.data_collection || [];
+  if (data.includes("browsingActivity") && data.includes("websiteActivity")) return true;
+  chrome.storage.local.set({
+    downloadHandoffEnabled: false,
+    downloadHandoffDecisionMade: false,
+    downloadHandoffPrompted: false,
+    downloadHandoffPromptReason: "permission-missing",
+  }, () => chrome.runtime.openOptionsPage());
+  return false;
+}
+
+function sendNativeDownload(url) {
+  return new Promise((resolve) => {
+    chrome.runtime.sendNativeMessage(NATIVE_HOST, { url }, (response) => {
+      if (chrome.runtime.lastError || response?.ok !== true) {
+        resolve({
+          ok: false,
+          error: chrome.runtime.lastError?.message || response?.error || "Native host unavailable",
+        });
+        return;
+      }
+      resolve({ ok: true });
+    });
+  });
+}
+
+function openFirefoxProtocol(url) {
+  return new Promise((resolve) => {
+    chrome.tabs.create({ url: APP_SCHEME + encodeURIComponent(url), active: true }, () => {
+      const error = lastErrorMessage();
+      resolve({ ok: !error, error: error || "Could not open Irani IDM" });
+    });
+  });
+}
+
+async function pauseBrowserDownload(download) {
+  if (download.paused || download.state === "complete" || download.state === "interrupted") {
+    return { ok: download.state !== "complete", alreadyFinished: download.state === "complete" };
+  }
+  const paused = await callDownloads("pause", download.id);
+  if (paused.ok) return { ok: true };
+  const latest = await latestDownload(download);
+  if (latest?.state === "complete") return { ok: false, alreadyFinished: true };
+  // Some streams cannot pause. Continue the handoff and cancel only after IDM accepts.
+  return { ok: true, pauseUnsupported: true };
+}
+
+async function restoreBrowserDownload(id) {
+  const latest = await latestDownload({ id });
+  if (!latest || latest.state === "complete" || latest.state === "interrupted") return;
+  if (latest.paused) await callDownloads("resume", id);
+}
+
+async function discardBrowserDownload(id) {
+  await callDownloads("cancel", id);
+  await callDownloads("erase", { id });
+}
+
+async function transferDownload(download, url) {
+  console.info("Irani IDM detected a browser download and is handing it off.");
+  const pauseResult = await pauseBrowserDownload(download);
+  if (pauseResult.alreadyFinished) {
+    console.info("Irani IDM left a browser download in place because it had already finished.");
+    return;
+  }
+
+  const handoff = isFirefox ? await openFirefoxProtocol(url) : await sendNativeDownload(url);
+  if (!handoff.ok) {
+    console.warn("Irani IDM could not accept the browser download:", handoff.error);
+    await restoreBrowserDownload(download.id);
+    return;
+  }
+
+  await discardBrowserDownload(download.id);
+}
+
+async function handleCreatedDownload(download) {
+  if (!download || !Number.isInteger(download.id) || handingOffIds.has(download.id)) return;
+  if (download.byExtensionId) return;
+  if (isHistoricalDownload(download)) {
+    rememberDownload(download.id);
+    return;
+  }
+
+  const current = await latestDownload(download);
+  if (isHistoricalDownload(current)) {
+    rememberDownload(current.id);
+    return;
+  }
+
+  const url = downloadUrl(current);
+  if (!url) {
+    if (!waitingForUrl.has(current.id)) {
+      waitingForUrl.set(current.id, {
+        timer: setTimeout(() => {
+          waitingForUrl.delete(current.id);
+        }, URL_WAIT_MS),
+      });
+    }
+    return;
+  }
+
+  clearUrlWait(current.id);
+  handingOffIds.add(current.id);
+  rememberDownload(current.id);
+
+  const settings = await readLocalSettings();
+  const decisionMade = settings.downloadHandoffDecisionMade === true
+    || (settings.downloadHandoffDecisionMade === null
+      && settings.downloadHandoffConsentVersion >= CONSENT_VERSION
+      && settings.downloadHandoffEnabled === true);
+
+  if (!settings.downloadHandoffEnabled) {
+    handingOffIds.delete(current.id);
+    promptForConsent(settings, decisionMade);
+    return;
+  }
+
+  try {
+    if (isFirefox && !(await firefoxCanTransfer())) {
+      handingOffIds.delete(current.id);
+      return;
+    }
+    await transferDownload(current, url);
+  } catch (error) {
+    console.warn("Irani IDM could not hand off the browser download:", error);
+    await restoreBrowserDownload(current.id);
+  }
+}
+
+function queueOrHandle(download) {
+  if (!startupReady) {
+    pendingCreatedDownloads.push(download);
+    return;
+  }
+  if (!download || !Number.isInteger(download.id) || seenDownloadIds.has(download.id) || handingOffIds.has(download.id)) {
+    if (download && waitingForUrl.has(download.id) && downloadUrl(download)) {
+      handleCreatedDownload(download);
+    }
+    return;
+  }
+  handleCreatedDownload(download);
+}
+
+chrome.downloads.onCreated.addListener(queueOrHandle);
+
+if (chrome.downloads.onDeterminingFilename) {
+  chrome.downloads.onDeterminingFilename.addListener((download, suggest) => {
+    queueOrHandle(download);
+    suggest();
+  });
+}
+
+if (chrome.downloads.onChanged) {
+  chrome.downloads.onChanged.addListener((delta) => {
+    if (!waitingForUrl.has(delta.id) && !pendingCreatedDownloads.some((item) => item.id === delta.id)) return;
+    searchDownloads({ id: delta.id }).then((result) => {
+      if (result.downloads[0]) queueOrHandle(result.downloads[0]);
+    });
+  });
+}
+
+if (!isFirefox) {
   // Chrome can emit onCreated again for download records it restores when the
-  // browser starts. Snapshot every existing download once per browser session
-  // and keep the IDs in storage.session (which survives MV3 worker restarts,
-  // but is cleared when Chrome exits). Searching only in-progress downloads
-  // misses restored records whose state has already changed during startup.
+  // browser starts. Snapshot historical items, but keep fresh in-progress
+  // downloads eligible so the click that woke the worker is not swallowed.
   const SESSION_INITIALIZED_KEY = "downloadHandoffSessionInitialized";
   const SEEN_DOWNLOAD_IDS_KEY = "downloadHandoffSeenDownloadIds";
-  const seenDownloadIds = new Set();
-  const pendingCreatedDownloads = [];
-  let startupReady = false;
 
-  // Ensure the worker is started at profile launch, before restored download
-  // events are dispatched. The startup snapshot below then sees those items.
   chrome.runtime.onStartup.addListener(() => {});
 
-  const processNewDownload = (download) => {
-    if (!download || !Number.isInteger(download.id) || seenDownloadIds.has(download.id)) return;
-    seenDownloadIds.add(download.id);
-    chrome.storage.session.set({ [SEEN_DOWNLOAD_IDS_KEY]: [...seenDownloadIds] });
-    handleCreatedDownload(download);
-  };
-
-  const finishStartup = (processPending = true) => {
+  const finishStartup = (downloads = []) => {
     startupReady = true;
     const queued = pendingCreatedDownloads.splice(0);
-    if (processPending) {
-      for (const download of queued) processNewDownload(download);
+    const candidates = [...downloads, ...queued];
+    const unique = new Map();
+    for (const download of candidates) {
+      if (Number.isInteger(download?.id) && !unique.has(download.id)) unique.set(download.id, download);
+    }
+    for (const download of unique.values()) {
+      if (isHistoricalDownload(download)) {
+        rememberDownload(download.id);
+        continue;
+      }
+      if (seenDownloadIds.has(download.id) || handingOffIds.has(download.id)) continue;
+      handleCreatedDownload(download);
     }
   };
 
@@ -133,35 +308,23 @@ if (isFirefox) {
     for (const id of session[SEEN_DOWNLOAD_IDS_KEY] || []) seenDownloadIds.add(id);
 
     if (session[SESSION_INITIALIZED_KEY]) {
-      finishStartup();
+      startupReady = true;
+      const queued = pendingCreatedDownloads.splice(0);
+      for (const download of queued) queueOrHandle(download);
       return;
     }
 
-    chrome.downloads.search({}, (downloads) => {
-      if (chrome.runtime.lastError) {
-        console.warn("Irani IDM could not inspect Chrome's existing downloads:", chrome.runtime.lastError.message);
-        // Without a reliable snapshot, queued startup events may be restored
-        // history. Drop them to avoid importing dozens of old downloads.
-        finishStartup(false);
+    searchDownloads({}).then((result) => {
+      if (!result.ok) {
+        console.warn("Irani IDM could not inspect Chrome's existing downloads:", result.error);
+        finishStartup([]);
         return;
-      }
-
-      for (const download of downloads || []) {
-        if (Number.isInteger(download.id)) seenDownloadIds.add(download.id);
       }
       chrome.storage.session.set({
         [SESSION_INITIALIZED_KEY]: true,
         [SEEN_DOWNLOAD_IDS_KEY]: [...seenDownloadIds],
-      }, finishStartup);
+      }, () => finishStartup(result.downloads));
     });
-  });
-
-  chrome.downloads.onCreated.addListener((download) => {
-    if (!startupReady) {
-      pendingCreatedDownloads.push(download);
-      return;
-    }
-    processNewDownload(download);
   });
 }
 
@@ -169,9 +332,6 @@ if (isFirefox && browser.permissions?.onRemoved) {
   browser.permissions.onRemoved.addListener((removed) => {
     const data = removed.data_collection || [];
     if (data.includes("browsingActivity") || data.includes("websiteActivity")) {
-      // Only treat this as an external revocation if handoff was still on.
-      // Disabling handoff from Options also removes these permissions, and
-      // that explicit opt-out must not be overwritten by this event.
       chrome.storage.local.get({ downloadHandoffEnabled: false }, ({ downloadHandoffEnabled }) => {
         if (!downloadHandoffEnabled) return;
         chrome.storage.local.set({
@@ -185,8 +345,6 @@ if (isFirefox && browser.permissions?.onRemoved) {
   });
 }
 
-// Show the consent screen on installation and after updates that may change
-// what information is handed to the desktop application.
 chrome.runtime.onInstalled.addListener((details) => {
   if (details.reason === "install") {
     chrome.runtime.openOptionsPage();

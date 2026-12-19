@@ -5,13 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Irani IDM</title>
   <style>
-    :root { color-scheme: light dark; font: 14px/1.45 system-ui, sans-serif; }
-    body { width: 280px; margin: 0; padding: 16px; background: Canvas; color: CanvasText; }
-    h1 { margin: 0 0 6px; font-size: 17px; }
+    :root { color-scheme: light dark; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+    body { width: 300px; margin: 0; padding: 16px; background: Canvas; color: CanvasText; }
+    header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+    .mark { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px; background: #2563eb; color: #fff; }
+    .mark svg { width: 16px; height: 16px; }
+    h1 { margin: 0; font-size: 16px; letter-spacing: -.02em; }
     p { margin: 0 0 14px; color: GrayText; }
-    label { display: flex; align-items: center; gap: 10px; margin: 14px 0; font-weight: 600; }
-    input { width: 18px; height: 18px; margin: 0; }
-    button { width: 100%; padding: 9px 12px; border: 0; border-radius: 7px; background: #176bba; color: white; font: inherit; cursor: pointer; }
+    label { display: flex; align-items: center; gap: 10px; margin: 14px 0; font-weight: 600; padding: 10px 12px; border: 1px solid color-mix(in srgb, CanvasText 14%, transparent); border-radius: 12px; }
+    input { width: 18px; height: 18px; margin: 0; accent-color: #2563eb; }
+    button { width: 100%; padding: 10px 12px; border: 0; border-radius: 10px; background: #2563eb; color: white; font: inherit; font-weight: 600; cursor: pointer; }
     button:disabled { opacity: .6; cursor: wait; }
     #status { min-height: 1.4em; margin: 10px 0 0; font-size: 12px; }
     a { display: inline-block; margin-top: 8px; color: LinkText; }
@@ -19,7 +22,10 @@
 </head>
 <body>
   <main>
-    <h1>Irani IDM</h1>
+    <header>
+      <div class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m-5-4 5 5 5-5M5 19h14"/></svg></div>
+      <h1>Irani IDM</h1>
+    </header>
     <p>Choose where new browser downloads should go.</p>
     <label for="enabled"><input id="enabled" type="checkbox"> Catch downloads with Irani IDM</label>
     <button id="save" type="button">Save</button>
