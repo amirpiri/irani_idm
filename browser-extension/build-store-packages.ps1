@@ -108,7 +108,7 @@ foreach ($archive in Get-ChildItem -LiteralPath $outputDirectory -Filter '*.zip'
         $manifestEntry = $entries.GetEntry('manifest.json')
         $reader = [System.IO.StreamReader]::new($manifestEntry.Open())
         try { $manifest = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
-        if ($manifest.manifest_version -ne 3 -or $manifest.version -ne '1.0.1') {
+        if ($manifest.manifest_version -ne 3 -or $manifest.version -ne '1.0.2') {
             throw "Unexpected manifest version in $($archive.Name)"
         }
         if ($manifest.permissions -notcontains 'downloads' -or $manifest.permissions -notcontains 'storage') {
