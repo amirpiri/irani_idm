@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.2]
+
+### Fixed
+- Use the app font in the download right-click menu.
+
 ## [2.1.1]
 
 ### Fixed
