@@ -394,6 +394,7 @@ body.download-window .proxy-badge{margin:0}
 }
 @media(max-width:460px){.palette-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(prefers-reduced-motion:reduce){
-  .pb.active>div::after,.progress.is-active>span::after,dialog[open]{animation:none;opacity:0}
+  .pb.active>div::after,.progress.is-active>span::after{animation:none;opacity:0}
+  dialog[open]{animation:none}
   .pb>div,.progress>span,.tb,.cat,tr.r{transition:none}
 }
